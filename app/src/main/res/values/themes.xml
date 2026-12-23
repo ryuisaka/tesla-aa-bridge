@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.TeslaAABridge" parent="android:Theme.Material.NoActionBar" />
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">TeslaAABridge</string>
+    <string name="notification_channel_name">TeslaAABridge Service</string>
+</resources>
