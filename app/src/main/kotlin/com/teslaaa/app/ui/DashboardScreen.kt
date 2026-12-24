@@ -146,9 +146,12 @@ fun DashboardScreen(
                 )
             }
 
-            if (snapshot.aaDetail.isNotBlank()) {
+            if (snapshot.aaDetail.isNotBlank() || snapshot.aaLastError != null) {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
                             text = "Status Detail",
                             style = MaterialTheme.typography.labelMedium,
@@ -158,6 +161,13 @@ fun DashboardScreen(
                             text = snapshot.aaDetail,
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        snapshot.aaLastError?.takeIf { it != snapshot.aaDetail }?.let { err ->
+                            Text(
+                                text = "Last error: $err",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         snapshot.codec?.let { codec ->
                             Text(
                                 text = "Codec: $codec • Frames: ${snapshot.framesReceived}",
@@ -165,6 +175,43 @@ fun DashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+
+            if (snapshot.eventLog.isNotEmpty()) {
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Protocol Log (latest ${snapshot.eventLog.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(
+                                        androidx.compose.ui.text.AnnotatedString(
+                                            snapshot.eventLog.joinToString("\n"),
+                                        ),
+                                    )
+                                },
+                            ) {
+                                Text("Copy Log")
+                            }
+                        }
+                        Text(
+                            text = snapshot.eventLog.takeLast(12).joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
                     }
                 }
             }

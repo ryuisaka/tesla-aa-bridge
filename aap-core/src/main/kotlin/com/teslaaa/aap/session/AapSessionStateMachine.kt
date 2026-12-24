@@ -42,6 +42,7 @@ class AapSessionStateMachine(
     private val retryBackoffMs: Long = 2_000L,
     private val pingIntervalMs: Long = 5_000L,
     private val pingTimeoutMs: Long = 15_000L,
+    private val onLogEvent: (String) -> Unit = {},
 ) {
     private val logger = LoggerFactory.getLogger(AapSessionStateMachine::class.java)
 
@@ -51,6 +52,8 @@ class AapSessionStateMachine(
     private val writeMutex = Mutex()
     private val framesReceived = AtomicLong(0L)
     private val lastActivityMs = AtomicLong(0L)
+    private val logLock = Any()
+    private val recentLogs = ArrayDeque<String>()
 
     @Volatile
     private var running = false
@@ -75,6 +78,7 @@ class AapSessionStateMachine(
     fun start(scope: CoroutineScope) {
         if (running) return
         running = true
+        appendLog("Bridge session loop started")
         sessionJob = scope.launch(Dispatchers.IO) {
             runLoop()
         }
@@ -93,7 +97,8 @@ class AapSessionStateMachine(
         sessionJob?.cancel()
         sessionJob?.join()
         sessionJob = null
-        _status.value = AapSessionStatus(state = SessionState.IDLE, detail = "Stopped")
+        appendLog("Bridge stopped")
+        _status.value = _status.value.copy(state = SessionState.IDLE, detail = "Stopped")
     }
 
     suspend fun sendTouch(input: TouchInput) {
@@ -131,6 +136,7 @@ class AapSessionStateMachine(
                 activeTransport = transport
                 framesReceived.set(0L)
                 lastActivityMs.set(System.currentTimeMillis())
+                appendLog("TCP connected")
 
                 val tls = AapTlsEngine(
                     sslContext = sslContextProvider(),
@@ -165,16 +171,25 @@ class AapSessionStateMachine(
                     sender = sender,
                     onVideoFrame = { annexB, timestampUs ->
                         val count = framesReceived.incrementAndGet()
+                        if (count == 1L) {
+                            appendLog("First H.264 frame (${annexB.size}B)")
+                        }
                         onVideoFrame(annexB, timestampUs)
                         if (count == 1L || count % 30L == 0L) {
                             _status.value = _status.value.copy(framesReceived = count)
                         }
                     },
                     onSessionStarted = { sid ->
+                        appendLog("VIDEO_START session=$sid")
                         _status.value = _status.value.copy(videoSessionId = sid)
                     },
                     onVideoFocusActivated = {
-                        updateState(SessionState.STREAMING, "Streaming H.264")
+                        appendLog("VIDEO_FOCUS PROJECTED -> STREAMING")
+                        _status.value = _status.value.copy(
+                            state = SessionState.STREAMING,
+                            detail = "Streaming H.264",
+                            lastError = null,
+                        )
                     },
                 )
                 val inputChannel = InputSourceChannel(sender = sender)
@@ -184,7 +199,7 @@ class AapSessionStateMachine(
                 activeInputChannel = inputChannel
 
                 val openedChannels = HashSet<Int>()
-                var shutdownReceived = false
+                var shutdownReason: String? = null
 
                 val router = ChannelRouter(
                     controlChannel = controlChannel,
@@ -192,6 +207,7 @@ class AapSessionStateMachine(
                     videoChannel = videoChannel,
                     inputChannel = inputChannel,
                     onVersionResponse = { ver ->
+                        appendLog("VERSION_RESP ${ver.major}.${ver.minor} status=0x${ver.status.toString(16)}")
                         if (!ver.isMatch) {
                             throw IllegalStateException("Version mismatch: ${ver.major}.${ver.minor} status=${ver.status}")
                         }
@@ -209,6 +225,7 @@ class AapSessionStateMachine(
                             controlChannel.sendSslHandshake(outgoing)
                         }
                         if (tls.isHandshakeComplete) {
+                            appendLog("TLS 1.2 complete -> AUTH_COMPLETE")
                             controlChannel.sendAuthComplete(status = 0)
                             updateState(SessionState.SERVICE_DISCOVERY, "Authenticated, awaiting SDP...")
                         }
@@ -227,9 +244,10 @@ class AapSessionStateMachine(
                     onPongReceived = {
                         lastActivityMs.set(System.currentTimeMillis())
                     },
-                    onShutdownRequested = {
-                        shutdownReceived = true
+                    onShutdownRequested = { reason ->
+                        shutdownReason = reason
                     },
+                    onEvent = { ev -> appendLog(ev) },
                 )
 
                 val reassembler = AapFrameCodec.Reassembler(
@@ -241,7 +259,7 @@ class AapSessionStateMachine(
 
                 pingJob = kotlinx.coroutines.coroutineScope {
                     val pinger = launch {
-                        while (isActive && running && !shutdownReceived) {
+                        while (isActive && running && shutdownReason == null) {
                             delay(pingIntervalMs)
                             if (_status.value.state == SessionState.STREAMING ||
                                 _status.value.state == SessionState.CHANNEL_OPENING
@@ -249,6 +267,7 @@ class AapSessionStateMachine(
                                 val idle = System.currentTimeMillis() - lastActivityMs.get()
                                 if (idle > pingTimeoutMs) {
                                     logger.warn("AA ping timeout after {}ms", idle)
+                                    appendLog("PING timeout (${idle}ms)")
                                     runCatching { transport.close() }
                                     break
                                 }
@@ -258,7 +277,7 @@ class AapSessionStateMachine(
                     }
 
                     try {
-                        while (isActive && running && !shutdownReceived) {
+                        while (isActive && running && shutdownReason == null) {
                             val msg = reassembler.readNextMessage(transport.inputStream) ?: break
                             lastActivityMs.set(System.currentTimeMillis())
                             router.route(msg)
@@ -270,26 +289,27 @@ class AapSessionStateMachine(
                 }
 
                 if (running) {
-                    val reason = if (shutdownReceived) {
-                        "Android Auto requested shutdown"
+                    val reason = if (shutdownReason != null) {
+                        "AA ShutdownRequest ($shutdownReason)"
                     } else {
-                        "Connection closed by Android Auto"
+                        "Connection closed by Android Auto (EOF at ${_status.value.state})"
                     }
-                    updateState(SessionState.RETRY_WAIT, reason)
+                    appendLog("DISCONNECT: $reason")
+                    updateError(SessionState.RETRY_WAIT, reason)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ConnectException) {
                 if (running) {
-                    updateState(
-                        SessionState.RETRY_WAIT,
-                        "AA 헤드유닛 서버를 시작해 주세요 (127.0.0.1:5277 연결 대기 중)",
-                    )
+                    val msg = "AA 헤드유닛 서버를 시작해 주세요 (127.0.0.1:5277 연결 대기 중)"
+                    updateError(SessionState.RETRY_WAIT, msg)
                 }
             } catch (e: Exception) {
                 if (running) {
-                    logger.warn("AAP session error: {}", e.message)
-                    updateState(SessionState.RETRY_WAIT, e.message ?: "Session error")
+                    val errText = "${e.javaClass.simpleName}: ${e.message ?: "Session error"}"
+                    logger.warn("AAP session error: {}", errText)
+                    appendLog("ERROR: $errText")
+                    updateError(SessionState.RETRY_WAIT, errText)
                 }
             } finally {
                 pingJob?.cancel()
@@ -313,5 +333,36 @@ class AapSessionStateMachine(
             state = state,
             detail = detail,
         )
+    }
+
+    private fun updateError(state: SessionState, error: String) {
+        _status.value = _status.value.copy(
+            state = state,
+            detail = error,
+            lastError = error,
+        )
+    }
+
+    private fun appendLog(message: String) {
+        val nowMs = System.currentTimeMillis()
+        val sec = (nowMs / 1000L) % 86_400L
+        val h = (sec / 3600L).toInt()
+        val m = ((sec % 3600L) / 60L).toInt()
+        val s = (sec % 60L).toInt()
+        val ms = (nowMs % 1000L).toInt()
+        val entry = "%02d:%02d:%02d.%03d %s".format(h, m, s, ms, message)
+        val snapshot = synchronized(logLock) {
+            if (recentLogs.size >= MAX_LOG_LINES) {
+                recentLogs.removeFirst()
+            }
+            recentLogs.addLast(entry)
+            recentLogs.toList()
+        }
+        onLogEvent(entry)
+        _status.value = _status.value.copy(eventLog = snapshot)
+    }
+
+    companion object {
+        private const val MAX_LOG_LINES = 30
     }
 }

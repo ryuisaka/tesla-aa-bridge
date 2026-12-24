@@ -152,18 +152,20 @@ class MockAaServerIntegrationTest {
                         VideoResolutionProfile.HD_720P.protoEnum,
                         videoDesc.avChannel.getVideoConfigs(0).videoResolution,
                     )
+                    val inputDesc = sdResp.channelsList.first { it.channelId == AapChannels.INPUT }
+                    assertFalse(inputDesc.inputChannel.getTouchScreenConfigs(0).hasDisplayType())
 
-                    // 5. Open channels 1 (Sensor), 2 (Video), 3 (Input)
+                    // 5. Open channels 1 (Sensor), 2 (Video), 3 (Input) — omit priority=0 (proto3 wire behavior)
                     for (ch in listOf(AapChannels.SENSOR, AapChannels.VIDEO, AapChannels.INPUT)) {
-                        val openReq = ChannelOpenRequest.newBuilder()
-                            .setPriority(0)
+                        val openReqBytes = ChannelOpenRequest.newBuilder()
                             .setChannelId(ch)
-                            .build()
+                            .buildPartial()
+                            .toByteArray()
                         send(
                             AapMessage.of(
                                 ch,
                                 ControlMessage.Enum.CHANNEL_OPEN_REQUEST_VALUE,
-                                openReq.toByteArray(),
+                                openReqBytes,
                                 isEncrypted = true,
                                 isControl = true,
                             ),
@@ -175,15 +177,14 @@ class MockAaServerIntegrationTest {
                         assertEquals(Status.Enum.OK, ChannelOpenResponse.parseFrom(openRespMsg.body).status)
                     }
 
-                    // 6. Sensor subscription (DRIVING_STATUS + NIGHT_DATA)
+                    // 6. Sensor subscription (DRIVING_STATUS + NIGHT_DATA) — omit refresh_interval=0
                     send(
                         AapMessage.of(
                             AapChannels.SENSOR,
                             SensorChannelMessage.Enum.SENSOR_REQUEST_VALUE,
                             SensorRequest.newBuilder()
                                 .setSensorType(SensorType.Enum.DRIVING_STATUS)
-                                .setRefreshInterval(1000)
-                                .build()
+                                .buildPartial()
                                 .toByteArray(),
                         ),
                     )
@@ -211,7 +212,7 @@ class MockAaServerIntegrationTest {
                     val nightEvent = reassembler.readNextMessage(socket.getInputStream())!!
                     assertTrue(SensorEventIndication.parseFrom(nightEvent.body).getNightMode(0).isNight)
 
-                    // 7. Video SETUP_REQUEST -> SETUP_RESPONSE(OK=2, maxUnacked=1) + VideoFocus(PROJECTED)
+                    // 7. Video SETUP_REQUEST -> SETUP_RESPONSE(OK=2, maxUnacked=10) + VideoFocus(PROJECTED)
                     send(
                         AapMessage.of(
                             AapChannels.VIDEO,
@@ -227,19 +228,19 @@ class MockAaServerIntegrationTest {
                     )
                     assertEquals(AVChannelSetupStatus.Enum.OK, setupResp.mediaStatus)
                     assertEquals(2, setupResp.mediaStatus.number)
-                    assertEquals(1, setupResp.maxUnacked)
+                    assertEquals(10, setupResp.maxUnacked)
 
                     val focusInit = VideoFocusIndication.parseFrom(
                         reassembler.readNextMessage(socket.getInputStream())!!.body,
                     )
                     assertEquals(VideoFocusMode.Enum.PROJECTED, focusInit.focusMode)
 
-                    // 8. AV START_INDICATION + fragmented 22KB H.264 frame -> ACK
+                    // 8. AV START_INDICATION (omit config=0) + fragmented 22KB H.264 frame -> ACK
                     send(
                         AapMessage.of(
                             AapChannels.VIDEO,
                             AVChannelMessage.Enum.START_INDICATION_VALUE,
-                            AVChannelStartIndication.newBuilder().setSession(7).setConfig(0).build().toByteArray(),
+                            AVChannelStartIndication.newBuilder().setSession(7).buildPartial().toByteArray(),
                         ),
                     )
                     val tsPrefix = ByteBuffer.allocate(8).putLong(expectedTimestampUs).array()

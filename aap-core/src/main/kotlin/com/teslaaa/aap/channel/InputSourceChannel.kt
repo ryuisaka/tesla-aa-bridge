@@ -41,7 +41,7 @@ class InputSourceChannel(
     }
 
     suspend fun handleBindingRequest(body: ByteArray) {
-        InputBindingRequest.parseFrom(body)
+        InputBindingRequest.newBuilder().mergeFrom(body).buildPartial()
         val resp = InputBindingResponse.newBuilder()
             .setStatus(Status.Enum.OK_VALUE)
             .build()

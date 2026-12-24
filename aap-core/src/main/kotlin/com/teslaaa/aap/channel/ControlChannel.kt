@@ -165,7 +165,6 @@ class ControlChannel(
                         TouchScreenConfig.newBuilder()
                             .setWidth(cfg.resolution.width)
                             .setHeight(cfg.resolution.height)
-                            .setDisplayType(DisplayType.Enum.MAIN)
                             .build(),
                     )
                     .setDisplayId(MAIN_DISPLAY_ID)
@@ -204,13 +203,13 @@ class ControlChannel(
         .build()
 
     suspend fun handleServiceDiscoveryRequest(body: ByteArray): ServiceDiscoveryRequest {
-        val req = ServiceDiscoveryRequest.parseFrom(body)
+        val req = ServiceDiscoveryRequest.newBuilder().mergeFrom(body).buildPartial()
         sendServiceDiscoveryResponse()
         return req
     }
 
     suspend fun handleAudioFocusRequest(body: ByteArray) {
-        val req = AudioFocusRequest.parseFrom(body)
+        val req = AudioFocusRequest.newBuilder().mergeFrom(body).buildPartial()
         val resp = audioFocusHandler.handle(req)
         sender.send(
             AapMessage.of(
@@ -224,7 +223,7 @@ class ControlChannel(
     }
 
     suspend fun handleNavigationFocusRequest(body: ByteArray) {
-        NavigationFocusRequest.parseFrom(body)
+        NavigationFocusRequest.newBuilder().mergeFrom(body).buildPartial()
         val resp = NavigationFocusResponse.newBuilder()
             .setType(NavigationFocusType.NAV_FOCUS_PROJECTED)
             .build()
@@ -244,7 +243,7 @@ class ControlChannel(
      * so both plaintext GAL pings and encrypted control pings are handled cleanly.
      */
     suspend fun handlePingRequest(body: ByteArray, incomingEncrypted: Boolean) {
-        val req = PingRequest.parseFrom(body)
+        val req = PingRequest.newBuilder().mergeFrom(body).buildPartial()
         val resp = PingResponse.newBuilder()
             .setTimestamp(req.timestamp)
             .build()
@@ -277,10 +276,11 @@ class ControlChannel(
         )
     }
 
-    fun parsePingResponse(body: ByteArray): PingResponse = PingResponse.parseFrom(body)
+    fun parsePingResponse(body: ByteArray): PingResponse =
+        PingResponse.newBuilder().mergeFrom(body).buildPartial()
 
     suspend fun handleShutdownRequest(body: ByteArray): ShutdownRequest {
-        val req = ShutdownRequest.parseFrom(body)
+        val req = ShutdownRequest.newBuilder().mergeFrom(body).buildPartial()
         val resp = ByeByeResponse.getDefaultInstance()
         sender.send(
             AapMessage.of(

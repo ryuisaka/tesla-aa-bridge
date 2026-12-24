@@ -107,6 +107,9 @@ class AaBridgeService : Service() {
             onVideoFrame = { annexB, timestampUs ->
                 pipe.onAnnexBData(annexB, timestampUs)
             },
+            onLogEvent = { line ->
+                Log.i(TAG, "[AAP] $line")
+            },
         )
         aapSession = session
 
@@ -157,8 +160,10 @@ class AaBridgeService : Service() {
                     it.copy(
                         aaState = status.state,
                         aaDetail = status.detail,
+                        aaLastError = status.lastError,
                         phoneName = status.phoneName,
                         framesReceived = status.framesReceived,
+                        eventLog = status.eventLog,
                     )
                 }
                 updateNotification("AA: ${status.state.name} • http://198.18.0.1:8080")

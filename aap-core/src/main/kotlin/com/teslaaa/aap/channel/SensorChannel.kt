@@ -39,7 +39,7 @@ class SensorChannel(
     }
 
     suspend fun handleSensorRequest(body: ByteArray) {
-        val req = SensorRequest.parseFrom(body)
+        val req = SensorRequest.newBuilder().mergeFrom(body).buildPartial()
         val resp = SensorStartResponseMessage.newBuilder()
             .setStatus(Status.Enum.OK)
             .build()

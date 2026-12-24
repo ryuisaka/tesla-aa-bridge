@@ -23,14 +23,15 @@ class ChannelRouter(
     private val onServiceDiscoveryRequest: suspend (String?) -> Unit,
     private val onChannelOpened: (Int) -> Unit,
     private val onPongReceived: () -> Unit,
-    private val onShutdownRequested: suspend () -> Unit,
+    private val onShutdownRequested: suspend (String) -> Unit,
+    private val onEvent: (String) -> Unit = {},
 ) {
     private val logger = LoggerFactory.getLogger(ChannelRouter::class.java)
 
     suspend fun route(message: AapMessage) {
         val msgId = message.messageId
-        // Handle CHANNEL_OPEN_REQUEST whether sent on the target channel ID or on channel 0.
-        if (message.isControl && msgId == ControlMessage.Enum.CHANNEL_OPEN_REQUEST_VALUE) {
+        // Handle CHANNEL_OPEN_REQUEST on any channel regardless of the control flag bit.
+        if (msgId == ControlMessage.Enum.CHANNEL_OPEN_REQUEST_VALUE) {
             handleChannelOpenRequest(message)
             return
         }
@@ -40,12 +41,16 @@ class ChannelRouter(
             AapChannels.SENSOR -> routeSensor(message, msgId)
             AapChannels.VIDEO -> routeVideo(message, msgId)
             AapChannels.INPUT -> routeInput(message, msgId)
-            else -> logger.warn("Ignoring message 0x{} on unknown channel {}", msgId.toString(16), message.channelId)
+            else -> {
+                val hex = msgId.toString(16)
+                logger.warn("Ignoring message 0x{} on unknown channel {}", hex, message.channelId)
+                onEvent("IGN ch=${message.channelId} msg=0x$hex")
+            }
         }
     }
 
     private suspend fun handleChannelOpenRequest(message: AapMessage) {
-        val req = ChannelOpenRequest.parseFrom(message.body)
+        val req = ChannelOpenRequest.newBuilder().mergeFrom(message.body).buildPartial()
         val targetChannel = if (message.channelId != AapChannels.CONTROL) message.channelId else req.channelId
         val replyChannel = message.channelId
 
@@ -55,9 +60,11 @@ class ChannelRouter(
             AapChannels.INPUT -> inputChannel.sendChannelOpenResponse(replyChannel)
             else -> {
                 logger.warn("Unknown channel open request for channel {}", targetChannel)
+                onEvent("CH_OPEN unknown ch=$targetChannel")
                 return
             }
         }
+        onEvent("CH_OPEN ok ch=$targetChannel (prio=${req.priority})")
         onChannelOpened(targetChannel)
     }
 
@@ -76,11 +83,13 @@ class ChannelRouter(
                 val brand = req.deviceBrand.takeIf { it.isNotBlank() }
                 val name = req.deviceName.takeIf { it.isNotBlank() }
                 val display = listOfNotNull(brand, name).joinToString(" ").ifBlank { null }
+                onEvent("SDP req=${display ?: "phone"} -> resp sent")
                 onServiceDiscoveryRequest(display)
             }
 
             ControlMessage.Enum.AUDIO_FOCUS_REQUEST_VALUE -> {
                 controlChannel.handleAudioFocusRequest(message.body)
+                onEvent("AUDIO_FOCUS granted")
             }
 
             ControlMessage.Enum.NAVIGATION_FOCUS_REQUEST_VALUE -> {
@@ -97,15 +106,22 @@ class ChannelRouter(
             }
 
             ControlMessage.Enum.SHUTDOWN_REQUEST_VALUE -> {
-                controlChannel.handleShutdownRequest(message.body)
-                onShutdownRequested()
+                val req = controlChannel.handleShutdownRequest(message.body)
+                val reason = req.reason.name
+                onEvent("SHUTDOWN_REQ reason=$reason")
+                onShutdownRequested(reason)
             }
 
             ControlMessage.Enum.CHANNEL_CLOSE_NOTIFICATION_VALUE -> {
                 logger.info("Received CHANNEL_CLOSE_NOTIFICATION")
+                onEvent("CH_CLOSE_NOTIFY")
             }
 
-            else -> logger.debug("Unhandled control msg 0x{}", msgId.toString(16))
+            else -> {
+                val hex = msgId.toString(16)
+                logger.debug("Unhandled control msg 0x{}", hex)
+                onEvent("CTRL unhandled 0x$hex")
+            }
         }
     }
 

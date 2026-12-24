@@ -14,12 +14,14 @@ data class BridgeRuntimeSnapshot(
     val webPort: Int = 8080,
     val aaState: SessionState = SessionState.IDLE,
     val aaDetail: String = "Stopped",
+    val aaLastError: String? = null,
     val phoneName: String? = null,
     val clients: Int = 0,
     val fps: Double = 0.0,
     val droppedFrames: Long = 0L,
     val framesReceived: Long = 0L,
     val codec: String? = null,
+    val eventLog: List<String> = emptyList(),
 )
 
 object BridgeRuntimeState {

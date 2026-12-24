@@ -45,11 +45,11 @@ class VideoSinkChannel(
     }
 
     suspend fun handleSetupRequest(body: ByteArray) {
-        AVChannelSetupRequest.parseFrom(body)
+        AVChannelSetupRequest.newBuilder().mergeFrom(body).buildPartial()
         // AVChannelSetupStatus.OK has wire value 2 (0 is invalid, 1 is FAIL).
         val resp = AVChannelSetupResponse.newBuilder()
             .setMediaStatus(AVChannelSetupStatus.Enum.OK)
-            .setMaxUnacked(1)
+            .setMaxUnacked(10)
             .addConfigs(0)
             .build()
         sender.send(
@@ -66,7 +66,7 @@ class VideoSinkChannel(
     }
 
     suspend fun handleStartIndication(body: ByteArray) {
-        val start = AVChannelStartIndication.parseFrom(body)
+        val start = AVChannelStartIndication.newBuilder().mergeFrom(body).buildPartial()
         activeSessionId = start.session
         onSessionStarted(start.session)
     }

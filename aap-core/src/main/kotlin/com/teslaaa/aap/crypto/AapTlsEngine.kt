@@ -32,8 +32,7 @@ class AapTlsEngine(
     private var netBufferSize: Int = maxOf(engine.session.packetBufferSize, 32 * 1024)
     private var pendingNetIn: ByteBuffer = ByteBuffer.allocate(netBufferSize)
 
-    private val wrapLock = Any()
-    private val unwrapLock = Any()
+    private val tlsLock = Any()
 
     @Volatile
     var isHandshakeComplete: Boolean = false
@@ -42,7 +41,7 @@ class AapTlsEngine(
     private var handshakeStarted: Boolean = false
 
     fun beginHandshake(): ByteArray {
-        synchronized(wrapLock) {
+        synchronized(tlsLock) {
             if (!handshakeStarted) {
                 handshakeStarted = true
                 engine.beginHandshake()
@@ -56,7 +55,7 @@ class AapTlsEngine(
      * any outgoing TLS handshake record bytes to send back (empty if waiting for peer or done).
      */
     fun processHandshake(incoming: ByteArray): ByteArray {
-        synchronized(unwrapLock) {
+        synchronized(tlsLock) {
             if (!handshakeStarted) {
                 handshakeStarted = true
                 engine.beginHandshake()
@@ -117,7 +116,7 @@ class AapTlsEngine(
     }
 
     fun encrypt(plaintext: ByteArray): ByteArray {
-        synchronized(wrapLock) {
+        synchronized(tlsLock) {
             check(isHandshakeComplete) { "TLS handshake must finish before encrypt()" }
             val src = ByteBuffer.wrap(plaintext)
             val out = ByteArrayOutputStream(plaintext.size + 128)
@@ -130,7 +129,7 @@ class AapTlsEngine(
     }
 
     fun decrypt(ciphertext: ByteArray): ByteArray {
-        synchronized(unwrapLock) {
+        synchronized(tlsLock) {
             check(isHandshakeComplete) { "TLS handshake must finish before decrypt()" }
             appendPendingNetIn(ciphertext)
             val out = ByteArrayOutputStream(ciphertext.size)
