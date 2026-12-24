@@ -145,7 +145,8 @@ class MockAaServerIntegrationTest {
                     val sdRespMsg = reassembler.readNextMessage(socket.getInputStream())!!
                     assertEquals(ControlMessage.Enum.SERVICE_DISCOVERY_RESPONSE_VALUE, sdRespMsg.messageId)
                     val sdResp = ServiceDiscoveryResponse.parseFrom(sdRespMsg.body)
-                    assertEquals(3, sdResp.channelsCount)
+                    assertEquals(6, sdResp.channelsCount)
+                    assertEquals("Tesla", sdResp.headunitInfo.make)
                     val videoDesc = sdResp.channelsList.first { it.channelId == AapChannels.VIDEO }
                     assertEquals(MediaCodecType.Enum.MEDIA_CODEC_VIDEO_H264_BP, videoDesc.avChannel.streamType)
                     assertEquals(
@@ -155,8 +156,8 @@ class MockAaServerIntegrationTest {
                     val inputDesc = sdResp.channelsList.first { it.channelId == AapChannels.INPUT }
                     assertFalse(inputDesc.inputChannel.getTouchScreenConfigs(0).hasDisplayType())
 
-                    // 5. Open channels 1 (Sensor), 2 (Video), 3 (Input) — omit priority=0 (proto3 wire behavior)
-                    for (ch in listOf(AapChannels.SENSOR, AapChannels.VIDEO, AapChannels.INPUT)) {
+                    // 5. Open channels 1 (Sensor), 2 (Video), 3 (Input), 4 (System Audio) — omit priority=0
+                    for (ch in listOf(AapChannels.SENSOR, AapChannels.VIDEO, AapChannels.INPUT, AapChannels.SYSTEM_AUDIO)) {
                         val openReqBytes = ChannelOpenRequest.newBuilder()
                             .setChannelId(ch)
                             .buildPartial()

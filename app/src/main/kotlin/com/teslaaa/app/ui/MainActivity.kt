@@ -76,6 +76,9 @@ class MainActivity : ComponentActivity() {
                     onSelectNightMode = { mode ->
                         lifecycleScope.launch { preferences.setNightMode(mode) }
                     },
+                    onToggleMediaAudioSink = { enabled ->
+                        lifecycleScope.launch { preferences.setIncludeMediaAudioSink(enabled) }
+                    },
                 )
             }
         }

@@ -24,4 +24,5 @@ data class BridgeVideoConfig(
     val marginWidth: Int = 0,
     val marginHeight: Int = 0,
     val nightMode: NightModeSetting = NightModeSetting.AUTO,
+    val includeMediaAudioSink: Boolean = true,
 )

@@ -2,6 +2,7 @@ package com.teslaaa.aap.session
 
 import com.teslaaa.aap.channel.AapChannels
 import com.teslaaa.aap.channel.ControlChannel
+import com.teslaaa.aap.channel.DummyAudioSinkChannel
 import com.teslaaa.aap.channel.InputSourceChannel
 import com.teslaaa.aap.channel.SensorChannel
 import com.teslaaa.aap.channel.VideoSinkChannel
@@ -18,6 +19,7 @@ class ChannelRouter(
     private val sensorChannel: SensorChannel,
     private val videoChannel: VideoSinkChannel,
     private val inputChannel: InputSourceChannel,
+    private val audioChannels: Map<Int, DummyAudioSinkChannel> = emptyMap(),
     private val onVersionResponse: suspend (ControlChannel.VersionResponse) -> Unit,
     private val onSslHandshake: suspend (ByteArray) -> Unit,
     private val onServiceDiscoveryRequest: suspend (String?) -> Unit,
@@ -42,9 +44,14 @@ class ChannelRouter(
             AapChannels.VIDEO -> routeVideo(message, msgId)
             AapChannels.INPUT -> routeInput(message, msgId)
             else -> {
-                val hex = msgId.toString(16)
-                logger.warn("Ignoring message 0x{} on unknown channel {}", hex, message.channelId)
-                onEvent("IGN ch=${message.channelId} msg=0x$hex")
+                val audio = audioChannels[message.channelId]
+                if (audio != null) {
+                    routeAudio(audio, msgId, message.body)
+                } else {
+                    val hex = msgId.toString(16)
+                    logger.warn("Ignoring message 0x{} on unknown channel {}", hex, message.channelId)
+                    onEvent("IGN ch=${message.channelId} msg=0x$hex")
+                }
             }
         }
     }
@@ -59,9 +66,14 @@ class ChannelRouter(
             AapChannels.VIDEO -> videoChannel.sendChannelOpenResponse(replyChannel)
             AapChannels.INPUT -> inputChannel.sendChannelOpenResponse(replyChannel)
             else -> {
-                logger.warn("Unknown channel open request for channel {}", targetChannel)
-                onEvent("CH_OPEN unknown ch=$targetChannel")
-                return
+                val audio = audioChannels[targetChannel]
+                if (audio != null) {
+                    audio.sendChannelOpenResponse(replyChannel)
+                } else {
+                    logger.warn("Unknown channel open request for channel {}", targetChannel)
+                    onEvent("CH_OPEN unknown ch=$targetChannel")
+                    return
+                }
             }
         }
         onEvent("CH_OPEN ok ch=$targetChannel (prio=${req.priority})")
@@ -169,9 +181,31 @@ class ChannelRouter(
         when (msgId) {
             InputChannelMessage.Enum.BINDING_REQUEST_VALUE -> {
                 inputChannel.handleBindingRequest(message.body)
+                onEvent("INPUT_BIND ok")
             }
 
             else -> logger.debug("Unhandled input msg 0x{}", msgId.toString(16))
+        }
+    }
+
+    private suspend fun routeAudio(audio: DummyAudioSinkChannel, msgId: Int, body: ByteArray) {
+        when (msgId) {
+            AVChannelMessage.Enum.SETUP_REQUEST_VALUE -> {
+                audio.handleSetupRequest(body)
+                onEvent("AUDIO_SETUP ok ch=${audio.channelId}")
+            }
+
+            AVChannelMessage.Enum.START_INDICATION_VALUE -> {
+                audio.handleStartIndication(body)
+            }
+
+            AVChannelMessage.Enum.STOP_INDICATION_VALUE -> Unit
+
+            AVChannelMessage.Enum.AV_MEDIA_WITH_TIMESTAMP_INDICATION_VALUE,
+            AVChannelMessage.Enum.AV_MEDIA_INDICATION_VALUE,
+            -> audio.handleMediaFrame()
+
+            else -> logger.debug("Unhandled audio msg 0x{} on ch {}", msgId.toString(16), audio.channelId)
         }
     }
 }

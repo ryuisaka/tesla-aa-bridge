@@ -40,6 +40,7 @@ fun DashboardScreen(
     onSelectResolution: (VideoResolutionProfile) -> Unit,
     onSelectDpi: (Int) -> Unit,
     onSelectNightMode: (NightModeSetting) -> Unit,
+    onToggleMediaAudioSink: (Boolean) -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -280,8 +281,22 @@ fun DashboardScreen(
                         }
                     }
 
+                    Text("Media Audio Sink (Compat — turn OFF for BT music)", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = config.includeMediaAudioSink,
+                            onClick = { onToggleMediaAudioSink(true) },
+                            label = { Text("ON (Compat)") },
+                        )
+                        FilterChip(
+                            selected = !config.includeMediaAudioSink,
+                            onClick = { onToggleMediaAudioSink(false) },
+                            label = { Text("OFF (BT Audio)") },
+                        )
+                    }
+
                     Text(
-                        text = "Restart bridge after changing Resolution or DPI.",
+                        text = "Restart bridge after changing Resolution, DPI, or Media Audio Sink.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

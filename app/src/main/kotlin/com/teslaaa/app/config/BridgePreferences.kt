@@ -1,6 +1,7 @@
 package com.teslaaa.app.config
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -24,12 +25,14 @@ class BridgePreferences(private val context: Context) {
         val nightName = prefs[KEY_NIGHT_MODE] ?: NightModeSetting.AUTO.name
         val nightMode = runCatching { NightModeSetting.valueOf(nightName) }
             .getOrDefault(NightModeSetting.AUTO)
+        val includeMediaAudioSink = prefs[KEY_INCLUDE_MEDIA_AUDIO] ?: true
         BridgeVideoConfig(
             resolution = resolution,
             dpi = dpi,
             marginWidth = marginWidth,
             marginHeight = marginHeight,
             nightMode = nightMode,
+            includeMediaAudioSink = includeMediaAudioSink,
         )
     }
 
@@ -45,11 +48,16 @@ class BridgePreferences(private val context: Context) {
         context.bridgeDataStore.edit { it[KEY_NIGHT_MODE] = mode.name }
     }
 
+    suspend fun setIncludeMediaAudioSink(enabled: Boolean) {
+        context.bridgeDataStore.edit { it[KEY_INCLUDE_MEDIA_AUDIO] = enabled }
+    }
+
     companion object {
         private val KEY_RESOLUTION = stringPreferencesKey("resolution")
         private val KEY_DPI = intPreferencesKey("dpi")
         private val KEY_MARGIN_WIDTH = intPreferencesKey("margin_width")
         private val KEY_MARGIN_HEIGHT = intPreferencesKey("margin_height")
         private val KEY_NIGHT_MODE = stringPreferencesKey("night_mode")
+        private val KEY_INCLUDE_MEDIA_AUDIO = booleanPreferencesKey("include_media_audio_sink")
     }
 }

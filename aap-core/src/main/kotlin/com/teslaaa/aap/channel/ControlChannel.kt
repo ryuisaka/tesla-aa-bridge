@@ -4,12 +4,15 @@ import com.teslaaa.aap.model.BridgeVideoConfig
 import com.teslaaa.aap.model.VideoResolutionProfile
 import com.teslaaa.aap.transport.AapMessage
 import oaa.proto.data.AVChannelData.AVChannel
+import oaa.proto.data.AudioConfigData.AudioConfig
 import oaa.proto.data.ChannelDescriptorData.ChannelDescriptor
+import oaa.proto.data.HeadUnitInfoData.HeadUnitInfo
 import oaa.proto.data.InputChannelConfigData.InputChannelConfig
 import oaa.proto.data.SensorChannelConfigData.SensorTypeEntry
 import oaa.proto.data.SensorChannelData.SensorChannel
 import oaa.proto.data.TouchScreenConfigData.TouchScreenConfig
 import oaa.proto.data.VideoConfigData.VideoConfig
+import oaa.proto.enums.AudioTypeEnum.AudioType
 import oaa.proto.enums.ButtonCodeEnum.ButtonCode
 import oaa.proto.enums.DisplayTypeEnum.DisplayType
 import oaa.proto.enums.DriverPositionEnum.DriverPosition
@@ -172,10 +175,18 @@ class ControlChannel(
             )
             .build()
 
-        return ServiceDiscoveryResponse.newBuilder()
+        val builder = ServiceDiscoveryResponse.newBuilder()
             .addChannels(sensorDescriptor)
             .addChannels(videoDescriptor)
             .addChannels(inputDescriptor)
+            .addChannels(buildAudioDescriptor(AapChannels.SYSTEM_AUDIO, AudioType.Enum.SYSTEM, 16_000, 1))
+            .addChannels(buildAudioDescriptor(AapChannels.SPEECH_AUDIO, AudioType.Enum.SPEECH, 16_000, 1))
+
+        if (cfg.includeMediaAudioSink) {
+            builder.addChannels(buildAudioDescriptor(AapChannels.MEDIA_AUDIO, AudioType.Enum.MEDIA, 48_000, 2))
+        }
+
+        return builder
             .setHeadUnitName("TeslaAABridge")
             .setCarModel("Model Y")
             .setCarYear("2021")
@@ -187,8 +198,43 @@ class ControlChannel(
             .setSwVersion("0.1.0")
             .setCanPlayNativeMediaDuringVr(false)
             .setDisplayName("Tesla Center Display")
+            .setHeadunitInfo(
+                HeadUnitInfo.newBuilder()
+                    .setMake("Tesla")
+                    .setModel("Model Y")
+                    .setYear("2021")
+                    .setVehicleId("TESLA-MCU2-BRIDGE")
+                    .setHeadUnitMake("TeslaAABridge")
+                    .setHeadUnitModel("MCU2 Web Bridge")
+                    .setHeadUnitSoftwareBuild("1")
+                    .setHeadUnitSoftwareVersion("0.1.0")
+                    .setVehicleType(0)
+                    .build(),
+            )
             .build()
     }
+
+    private fun buildAudioDescriptor(
+        channelId: Int,
+        audioType: AudioType.Enum,
+        sampleRate: Int,
+        channels: Int,
+    ): ChannelDescriptor = ChannelDescriptor.newBuilder()
+        .setChannelId(channelId)
+        .setAvChannel(
+            AVChannel.newBuilder()
+                .setStreamType(MediaCodecType.Enum.MEDIA_CODEC_AUDIO_PCM)
+                .setAudioType(audioType)
+                .addAudioConfigs(
+                    AudioConfig.newBuilder()
+                        .setSampleRate(sampleRate)
+                        .setBitDepth(16)
+                        .setChannelCount(channels)
+                        .build(),
+                )
+                .build(),
+        )
+        .build()
 
     private fun buildVideoConfig(
         profile: VideoResolutionProfile,
