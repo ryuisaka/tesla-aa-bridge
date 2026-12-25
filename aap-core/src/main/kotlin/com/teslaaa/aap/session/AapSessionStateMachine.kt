@@ -147,6 +147,7 @@ class AapSessionStateMachine(
                 val sender = object : MessageSender {
                     override suspend fun send(message: AapMessage) {
                         val currentTransport = activeTransport ?: throw IllegalStateException("Transport closed")
+                        traceFrame("TX", message)
                         writeMutex.withLock {
                             withContext(Dispatchers.IO) {
                                 AapFrameCodec.writeMessage(
@@ -289,6 +290,7 @@ class AapSessionStateMachine(
                         while (isActive && running && shutdownReason == null) {
                             val msg = reassembler.readNextMessage(transport.inputStream) ?: break
                             lastActivityMs.set(System.currentTimeMillis())
+                            traceFrame("RX", msg)
                             router.route(msg)
                         }
                     } finally {
@@ -335,6 +337,15 @@ class AapSessionStateMachine(
                 delay(retryBackoffMs)
             }
         }
+    }
+
+    private var traceCount = 0
+
+    private fun traceFrame(dir: String, m: AapMessage) {
+        if (m.channelId == com.teslaaa.aap.channel.AapChannels.VIDEO && traceCount > 40) return
+        traceCount++
+        val id = if (m.payload.size >= 2) "0x" + m.messageId.toString(16) else "?"
+        appendLog("$dir ch=${m.channelId} id=$id len=${m.payload.size} enc=${m.isEncrypted} ctl=${m.isControl}")
     }
 
     private fun updateState(state: SessionState, detail: String) {

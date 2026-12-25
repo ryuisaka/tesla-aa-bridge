@@ -74,6 +74,7 @@ class MockAaServerIntegrationTest {
         val port = serverSocket.localPort
         val receivedVideoFrame = CompletableDeferred<Pair<ByteArray, Long>>()
         val serverDone = CompletableDeferred<Unit>()
+        val readyForTouch = CompletableDeferred<Unit>()
         val expectedAnnexB = Random(123).nextBytes(22_000)
         val expectedTimestampUs = 123_456_789L
 
@@ -283,10 +284,14 @@ class MockAaServerIntegrationTest {
                             isEncrypted = false,
                         ),
                     )
-                    val pongMsg = reassembler.readNextMessage(socket.getInputStream())!!
+                    var pongMsg = reassembler.readNextMessage(socket.getInputStream())!!
+                    while (pongMsg.channelId != AapChannels.CONTROL || pongMsg.messageId != ControlMessage.Enum.PING_RESPONSE_VALUE) {
+                        pongMsg = reassembler.readNextMessage(socket.getInputStream())!!
+                    }
                     assertFalse(pongMsg.isEncrypted)
                     assertEquals(9999L, PingResponse.parseFrom(pongMsg.body).timestamp)
 
+                    readyForTouch.complete(Unit)
                     // 10. Touch events (single + second pointer down)
                     val touch1 = reassembler.readNextMessage(socket.getInputStream())!!
                     assertEquals(InputChannelMessage.Enum.INPUT_EVENT_INDICATION_VALUE, touch1.messageId)
@@ -334,6 +339,7 @@ class MockAaServerIntegrationTest {
             assertArrayEquals(expectedAnnexB, frame)
 
             session.status.first { it.state == SessionState.STREAMING }
+            readyForTouch.await()
             session.sendTouch(TouchInput(TouchAction.DOWN, pointerId = 0, x = 640, y = 360))
             session.sendTouch(TouchInput(TouchAction.DOWN, pointerId = 1, x = 800, y = 400))
             assertTrue(session.requestKeyframe(force = true))
