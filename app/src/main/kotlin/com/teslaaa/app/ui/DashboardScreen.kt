@@ -83,6 +83,11 @@ fun DashboardScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
+                        text = "Domain alias: http://${snapshot.vpnAddress}.nip.io:${snapshot.webPort}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Text(
                         text = "Audio stays on vehicle Bluetooth (A2DP/HFP). Video <video> is muted.",
                         style = MaterialTheme.typography.bodySmall,
                     )

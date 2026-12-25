@@ -34,7 +34,9 @@ class LocalAddressVpnService : VpnService() {
             val builder = Builder()
                 .setSession("TeslaAABridge")
                 .setMtu(1500)
+                .setMetered(false)
                 .addAddress(LOCAL_ADDRESS, 32)
+                .addAddress(FALLBACK_ADDRESS, 32)
             // IMPORTANT: Do NOT call addRoute("0.0.0.0", 0).
             val pfd = builder.establish()
             if (pfd != null) {
@@ -70,7 +72,8 @@ class LocalAddressVpnService : VpnService() {
 
     companion object {
         private const val TAG = "LocalAddressVpn"
-        const val LOCAL_ADDRESS = "198.18.0.1"
+        const val LOCAL_ADDRESS = "3.3.3.3"
+        const val FALLBACK_ADDRESS = "198.18.0.1"
         const val ACTION_START = "com.teslaaa.app.vpn.START"
         const val ACTION_STOP = "com.teslaaa.app.vpn.STOP"
     }
