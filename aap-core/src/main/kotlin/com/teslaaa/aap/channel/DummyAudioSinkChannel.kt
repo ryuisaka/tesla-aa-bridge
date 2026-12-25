@@ -42,7 +42,7 @@ class DummyAudioSinkChannel(
         AVChannelSetupRequest.newBuilder().mergeFrom(body).buildPartial()
         val resp = AVChannelSetupResponse.newBuilder()
             .setMediaStatus(AVChannelSetupStatus.Enum.OK)
-            .setMaxUnacked(1)
+            .setMaxUnacked(30)
             .addConfigs(0)
             .build()
         sender.send(

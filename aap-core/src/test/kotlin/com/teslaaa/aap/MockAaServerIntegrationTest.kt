@@ -1,6 +1,7 @@
 package com.teslaaa.aap
 
 import com.teslaaa.aap.channel.AapChannels
+import com.teslaaa.aap.channel.ControlChannel
 import com.teslaaa.aap.crypto.AapTlsEngine
 import com.teslaaa.aap.crypto.HeadUnitCertProvider
 import com.teslaaa.aap.model.BridgeVideoConfig
@@ -146,8 +147,9 @@ class MockAaServerIntegrationTest {
                     val sdRespMsg = reassembler.readNextMessage(socket.getInputStream())!!
                     assertEquals(ControlMessage.Enum.SERVICE_DISCOVERY_RESPONSE_VALUE, sdRespMsg.messageId)
                     val sdResp = ServiceDiscoveryResponse.parseFrom(sdRespMsg.body)
-                    assertEquals(6, sdResp.channelsCount)
+                    assertEquals(7, sdResp.channelsCount)
                     assertEquals("Tesla", sdResp.headunitInfo.make)
+                    assertEquals(ControlChannel.VEHICLE_TYPE_CAR, sdResp.headunitInfo.vehicleType)
                     val videoDesc = sdResp.channelsList.first { it.channelId == AapChannels.VIDEO }
                     assertEquals(MediaCodecType.Enum.MEDIA_CODEC_VIDEO_H264_BP, videoDesc.avChannel.streamType)
                     assertEquals(
@@ -156,9 +158,17 @@ class MockAaServerIntegrationTest {
                     )
                     val inputDesc = sdResp.channelsList.first { it.channelId == AapChannels.INPUT }
                     assertFalse(inputDesc.inputChannel.getTouchScreenConfigs(0).hasDisplayType())
+                    val micDesc = sdResp.channelsList.first { it.channelId == AapChannels.MIC }
+                    assertEquals(MediaCodecType.Enum.MEDIA_CODEC_AUDIO_PCM, micDesc.avInputChannel.streamType)
 
-                    // 5. Open channels 1 (Sensor), 2 (Video), 3 (Input), 4 (System Audio) — omit priority=0
-                    for (ch in listOf(AapChannels.SENSOR, AapChannels.VIDEO, AapChannels.INPUT, AapChannels.SYSTEM_AUDIO)) {
+                    // 5. Open channels Sensor, Video, Input, System Audio, and Mic — omit priority=0
+                    for (ch in listOf(
+                        AapChannels.SENSOR,
+                        AapChannels.VIDEO,
+                        AapChannels.INPUT,
+                        AapChannels.SYSTEM_AUDIO,
+                        AapChannels.MIC,
+                    )) {
                         val openReqBytes = ChannelOpenRequest.newBuilder()
                             .setChannelId(ch)
                             .buildPartial()

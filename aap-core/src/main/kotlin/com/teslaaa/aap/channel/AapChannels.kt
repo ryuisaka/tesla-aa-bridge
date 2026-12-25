@@ -10,6 +10,7 @@ object AapChannels {
     const val SYSTEM_AUDIO = 6
     const val SPEECH_AUDIO = 5
     const val MEDIA_AUDIO = 4
+    const val MIC = 7
 }
 
 interface MessageSender {

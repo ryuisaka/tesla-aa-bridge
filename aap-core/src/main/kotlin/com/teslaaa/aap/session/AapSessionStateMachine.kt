@@ -202,6 +202,10 @@ class AapSessionStateMachine(
                     com.teslaaa.aap.channel.AapChannels.MEDIA_AUDIO to
                         com.teslaaa.aap.channel.DummyAudioSinkChannel(com.teslaaa.aap.channel.AapChannels.MEDIA_AUDIO, sender),
                 )
+                val micChannel = com.teslaaa.aap.channel.DummyMicChannel(
+                    channelId = com.teslaaa.aap.channel.AapChannels.MIC,
+                    sender = sender,
+                )
 
                 activeSensorChannel = sensorChannel
                 activeVideoChannel = videoChannel
@@ -216,6 +220,7 @@ class AapSessionStateMachine(
                     videoChannel = videoChannel,
                     inputChannel = inputChannel,
                     audioChannels = audioChannels,
+                    micChannel = micChannel,
                     onVersionResponse = { ver ->
                         appendLog("VERSION_RESP ${ver.major}.${ver.minor} status=0x${ver.status.toString(16)}")
                         if (!ver.isMatch) {

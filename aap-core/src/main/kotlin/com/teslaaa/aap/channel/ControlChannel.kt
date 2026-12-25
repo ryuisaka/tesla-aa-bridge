@@ -4,6 +4,7 @@ import com.teslaaa.aap.model.BridgeVideoConfig
 import com.teslaaa.aap.model.VideoResolutionProfile
 import com.teslaaa.aap.transport.AapMessage
 import oaa.proto.data.AVChannelData.AVChannel
+import oaa.proto.data.AVInputChannelData.AVInputChannel
 import oaa.proto.data.AudioConfigData.AudioConfig
 import oaa.proto.data.ChannelDescriptorData.ChannelDescriptor
 import oaa.proto.data.HeadUnitInfoData.HeadUnitInfo
@@ -138,8 +139,7 @@ class ControlChannel(
 
         val avChannelBuilder = AVChannel.newBuilder()
             .setStreamType(MediaCodecType.Enum.MEDIA_CODEC_VIDEO_H264_BP)
-            .setDisplayId(MAIN_DISPLAY_ID)
-            .setDisplayType(DisplayType.Enum.MAIN)
+            .setAudioType(AudioType.Enum.NONE)
             .addVideoConfigs(buildVideoConfig(cfg.resolution, cfg))
 
         if (cfg.resolution != VideoResolutionProfile.SD_480P) {
@@ -170,7 +170,22 @@ class ControlChannel(
                             .setHeight(cfg.resolution.height)
                             .build(),
                     )
-                    .setDisplayId(MAIN_DISPLAY_ID)
+                    .build(),
+            )
+            .build()
+
+        val micDescriptor = ChannelDescriptor.newBuilder()
+            .setChannelId(AapChannels.MIC)
+            .setAvInputChannel(
+                AVInputChannel.newBuilder()
+                    .setStreamType(MediaCodecType.Enum.MEDIA_CODEC_AUDIO_PCM)
+                    .setAudioConfig(
+                        AudioConfig.newBuilder()
+                            .setSampleRate(16_000)
+                            .setBitDepth(16)
+                            .setChannelCount(1)
+                            .build(),
+                    )
                     .build(),
             )
             .build()
@@ -185,6 +200,7 @@ class ControlChannel(
         if (cfg.includeMediaAudioSink) {
             builder.addChannels(buildAudioDescriptor(AapChannels.MEDIA_AUDIO, AudioType.Enum.MEDIA, 48_000, 2))
         }
+        builder.addChannels(micDescriptor)
 
         return builder
             .setHeadUnitName("TeslaAABridge")
@@ -197,6 +213,7 @@ class ControlChannel(
             .setSwBuild("1")
             .setSwVersion("0.1.0")
             .setCanPlayNativeMediaDuringVr(false)
+            .setSessionConfiguration(0)
             .setDisplayName("Tesla Center Display")
             .setHeadunitInfo(
                 HeadUnitInfo.newBuilder()
@@ -208,7 +225,7 @@ class ControlChannel(
                     .setHeadUnitModel("MCU2 Web Bridge")
                     .setHeadUnitSoftwareBuild("1")
                     .setHeadUnitSoftwareVersion("0.1.0")
-                    .setVehicleType(0)
+                    .setVehicleType(VEHICLE_TYPE_CAR)
                     .build(),
             )
             .build()
@@ -245,6 +262,7 @@ class ControlChannel(
         .setMarginWidth(cfg.marginWidth)
         .setMarginHeight(cfg.marginHeight)
         .setDpi(cfg.dpi)
+        .setPixelAspectRatioE4(10_000)
         .setCodec(MediaCodecType.Enum.MEDIA_CODEC_VIDEO_H264_BP)
         .build()
 
@@ -343,6 +361,6 @@ class ControlChannel(
     companion object {
         const val VERSION_STATUS_MATCH = 0x0000
         const val VERSION_STATUS_MISMATCH = 0xFFFF
-        private const val MAIN_DISPLAY_ID = 0
+        const val VEHICLE_TYPE_CAR = 1
     }
 }

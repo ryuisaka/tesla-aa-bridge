@@ -3,6 +3,7 @@ package com.teslaaa.aap.session
 import com.teslaaa.aap.channel.AapChannels
 import com.teslaaa.aap.channel.ControlChannel
 import com.teslaaa.aap.channel.DummyAudioSinkChannel
+import com.teslaaa.aap.channel.DummyMicChannel
 import com.teslaaa.aap.channel.InputSourceChannel
 import com.teslaaa.aap.channel.SensorChannel
 import com.teslaaa.aap.channel.VideoSinkChannel
@@ -20,6 +21,7 @@ class ChannelRouter(
     private val videoChannel: VideoSinkChannel,
     private val inputChannel: InputSourceChannel,
     private val audioChannels: Map<Int, DummyAudioSinkChannel> = emptyMap(),
+    private val micChannel: DummyMicChannel? = null,
     private val onVersionResponse: suspend (ControlChannel.VersionResponse) -> Unit,
     private val onSslHandshake: suspend (ByteArray) -> Unit,
     private val onServiceDiscoveryRequest: suspend (String?) -> Unit,
@@ -43,6 +45,7 @@ class ChannelRouter(
             AapChannels.SENSOR -> routeSensor(message, msgId)
             AapChannels.VIDEO -> routeVideo(message, msgId)
             AapChannels.INPUT -> routeInput(message, msgId)
+            AapChannels.MIC -> micChannel?.let { routeMic(it, msgId, message.body) }
             else -> {
                 val audio = audioChannels[message.channelId]
                 if (audio != null) {
@@ -65,6 +68,15 @@ class ChannelRouter(
             AapChannels.SENSOR -> sensorChannel.sendChannelOpenResponse(replyChannel)
             AapChannels.VIDEO -> videoChannel.sendChannelOpenResponse(replyChannel)
             AapChannels.INPUT -> inputChannel.sendChannelOpenResponse(replyChannel)
+            AapChannels.MIC -> {
+                val mic = micChannel
+                if (mic != null) {
+                    mic.sendChannelOpenResponse(replyChannel)
+                } else {
+                    onEvent("CH_OPEN unknown ch=$targetChannel")
+                    return
+                }
+            }
             else -> {
                 val audio = audioChannels[targetChannel]
                 if (audio != null) {
@@ -206,6 +218,22 @@ class ChannelRouter(
             -> audio.handleMediaFrame()
 
             else -> logger.debug("Unhandled audio msg 0x{} on ch {}", msgId.toString(16), audio.channelId)
+        }
+    }
+
+    private suspend fun routeMic(mic: DummyMicChannel, msgId: Int, body: ByteArray) {
+        when (msgId) {
+            AVChannelMessage.Enum.SETUP_REQUEST_VALUE -> {
+                mic.handleSetupRequest(body)
+                onEvent("MIC_SETUP ok")
+            }
+
+            AVChannelMessage.Enum.AV_INPUT_OPEN_REQUEST_VALUE -> {
+                mic.handleInputOpenRequest(body)
+                onEvent("MIC_OPEN ok")
+            }
+
+            else -> logger.debug("Unhandled mic msg 0x{}", msgId.toString(16))
         }
     }
 }
