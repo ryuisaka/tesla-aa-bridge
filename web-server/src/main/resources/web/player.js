@@ -17,6 +17,9 @@
   const controlsBar = document.getElementById("controls-bar");
   const keyframeBtn = document.getElementById("btn-keyframe");
 
+  video.muted = true;
+  video.playsInline = true;
+
   const bridge = {
     width: 1280,
     height: 720,
@@ -41,7 +44,12 @@
   let pendingInit = null;
   let reconnectDelayMs = 1000;
   let reconnectTimer = null;
-  let hasReceivedFrame = false;
+  let isRendering = false;
+  let mediaAppends = 0;
+
+  function sendClientLog(msg) {
+    bridge.sendJson({ type: "client_log", msg: String(msg) });
+  }
 
   function setOverlay(visible, text) {
     if (text) {
@@ -54,14 +62,69 @@
     }
   }
 
+  function ensurePlaying() {
+    if (video.buffered.length > 0) {
+      const idx = video.buffered.length - 1;
+      const start = video.buffered.start(idx);
+      const end = video.buffered.end(idx);
+      const lag = end - video.currentTime;
+      if (video.currentTime < start || lag > MAX_LAG_SEC) {
+        video.currentTime = Math.max(start, end - TARGET_LAG_SEC);
+      }
+    }
+    if (video.paused && video.buffered.length > 0) {
+      video.muted = true;
+      const p = video.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(function (err) {
+          sendClientLog("play() rejected: " + (err && err.name ? err.name : err));
+        });
+      }
+    }
+  }
+
+  video.addEventListener("loadeddata", function () {
+    if (!isRendering) {
+      isRendering = true;
+      setOverlay(false, "");
+      sendClientLog("loadeddata " + video.videoWidth + "x" + video.videoHeight);
+    }
+    ensurePlaying();
+  });
+
+  video.addEventListener("playing", function () {
+    if (!isRendering) {
+      isRendering = true;
+      setOverlay(false, "");
+    }
+    sendClientLog("playing " + video.videoWidth + "x" + video.videoHeight + " t=" + video.currentTime.toFixed(1));
+  });
+
+  video.addEventListener("error", function () {
+    const err = video.error;
+    const msg = "video error code=" + (err ? err.code : "?") + " " + (err && err.message ? err.message : "");
+    setOverlay(true, msg);
+    sendClientLog(msg);
+  });
+
+  // Fallback: if browser deferred autoplay until user gesture, resume on tap.
+  video.addEventListener("pointerdown", function () {
+    if (video.paused && video.buffered.length > 0) {
+      ensurePlaying();
+    }
+  });
+
   function resetMediaSource(codec) {
     activeCodec = codec || activeCodec || "avc1.42E01F";
     appendQueue = [];
     sourceBuffer = null;
-    hasReceivedFrame = false;
+    isRendering = false;
+    mediaAppends = 0;
 
     if (!("MediaSource" in window)) {
-      setOverlay(true, "Browser does not support MediaSource Extensions (MSE)");
+      const msg = "Browser does not support MediaSource Extensions (MSE)";
+      setOverlay(true, msg);
+      sendClientLog(msg);
       return;
     }
 
@@ -77,42 +140,57 @@
       if (mediaSource !== ms) return;
       const mime = 'video/mp4; codecs="' + activeCodec + '"';
       if (!MediaSource.isTypeSupported(mime)) {
-        setOverlay(true, "Unsupported H.264 MIME: " + mime);
+        const msg = "Unsupported H.264 MIME: " + mime;
+        setOverlay(true, msg);
+        sendClientLog(msg);
         return;
       }
       try {
         sourceBuffer = ms.addSourceBuffer(mime);
         sourceBuffer.mode = "segments";
-        sourceBuffer.addEventListener("updateend", flushQueue);
+        sourceBuffer.addEventListener("updateend", function () {
+          ensurePlaying();
+          flushQueue();
+        });
         sourceBuffer.addEventListener("error", function () {
+          sendClientLog("SourceBuffer error");
           appendQueue = [];
         });
+        sendClientLog("MSE open " + activeCodec);
         if (pendingInit) {
-          enqueueSegment(pendingInit, true);
+          appendQueue.unshift({ bytes: pendingInit, isInit: true });
           pendingInit = null;
         }
         flushQueue();
       } catch (err) {
-        setOverlay(true, "MSE init error: " + err.message);
+        const msg = "MSE init error: " + (err && err.message ? err.message : err);
+        setOverlay(true, msg);
+        sendClientLog(msg);
       }
     });
   }
 
   function enqueueSegment(bytes, isInit) {
     if (isInit) {
-      // If an init segment arrives while no sourceBuffer exists yet, stash it.
       if (!sourceBuffer) {
         pendingInit = bytes;
+        if (!mediaSource) {
+          resetMediaSource(activeCodec);
+        }
         return;
       }
-      appendQueue.unshift(bytes);
+      appendQueue.unshift({ bytes: bytes, isInit: true });
     } else {
+      if (!sourceBuffer) {
+        // Drop pre-init media frames until SourceBuffer is ready; next IDR will sync.
+        return;
+      }
       // Bound queue growth so memory and latency never snowball on MCU2.
       if (appendQueue.length > 6) {
         appendQueue.splice(0, appendQueue.length - 2);
         bridge.sendJson({ type: "request_keyframe" });
       }
-      appendQueue.push(bytes);
+      appendQueue.push({ bytes: bytes, isInit: false });
     }
     flushQueue();
   }
@@ -121,22 +199,21 @@
     if (!sourceBuffer || sourceBuffer.updating || appendQueue.length === 0) return;
     if (!mediaSource || mediaSource.readyState !== "open") return;
 
-    const next = appendQueue.shift();
+    const item = appendQueue.shift();
     try {
-      sourceBuffer.appendBuffer(next);
-      if (!hasReceivedFrame) {
-        hasReceivedFrame = true;
-        setOverlay(false, "");
-        const playPromise = video.play();
-        if (playPromise && typeof playPromise.catch === "function") {
-          playPromise.catch(function () {});
+      sourceBuffer.appendBuffer(item.bytes);
+      if (!item.isInit) {
+        mediaAppends++;
+        if (mediaAppends === 1) {
+          sendClientLog("first media append (" + item.bytes.length + "B)");
         }
       }
     } catch (err) {
       if (err && err.name === "QuotaExceededError") {
         trimBuffer(true);
-        appendQueue.unshift(next);
+        appendQueue.unshift(item);
       } else {
+        sendClientLog("appendBuffer err: " + (err && err.name ? err.name : err));
         resetMediaSource(activeCodec);
         bridge.sendJson({ type: "request_keyframe" });
       }
@@ -158,12 +235,7 @@
   }
 
   setInterval(function () {
-    if (video.buffered.length === 0) return;
-    const end = video.buffered.end(video.buffered.length - 1);
-    const lag = end - video.currentTime;
-    if (lag > MAX_LAG_SEC) {
-      video.currentTime = end - TARGET_LAG_SEC;
-    }
+    ensurePlaying();
   }, DRIFT_INTERVAL_MS);
 
   setInterval(function () {
@@ -180,15 +252,14 @@
     if (msg.type === "config") {
       bridge.width = msg.width || bridge.width;
       bridge.height = msg.height || bridge.height;
-      if (msg.codec && msg.codec !== activeCodec) {
-        resetMediaSource(msg.codec);
-      } else if (!sourceBuffer) {
-        resetMediaSource(msg.codec || activeCodec);
+      const nextCodec = msg.codec || activeCodec || "avc1.42E01F";
+      if (!mediaSource || nextCodec !== activeCodec) {
+        resetMediaSource(nextCodec);
       }
     } else if (msg.type === "status") {
       if (!msg.aaConnected) {
         setOverlay(true, "Waiting for Android Auto (" + (msg.state || "IDLE") + ")");
-      } else if (!hasReceivedFrame) {
+      } else if (!isRendering) {
         setOverlay(true, "Android Auto connected — waiting for video keyframe...");
       }
     }
@@ -204,12 +275,7 @@
       if (!activeCodec) {
         activeCodec = "avc1.42E01F";
       }
-      if (!sourceBuffer) {
-        pendingInit = payload;
-        resetMediaSource(activeCodec);
-      } else {
-        enqueueSegment(payload, true);
-      }
+      enqueueSegment(payload, true);
     } else if (packetType === PACKET_MEDIA) {
       enqueueSegment(payload, false);
     }
@@ -246,9 +312,11 @@
       }
       activeCodec = null;
       pendingInit = null;
+      mediaSource = null;
       sourceBuffer = null;
       appendQueue = [];
-      hasReceivedFrame = false;
+      isRendering = false;
+      mediaAppends = 0;
       setOverlay(true, "Disconnected — reconnecting in " + (reconnectDelayMs / 1000) + "s...");
       reconnectTimer = setTimeout(connect, reconnectDelayMs);
       reconnectDelayMs = Math.min(reconnectDelayMs + 1000, 3000);

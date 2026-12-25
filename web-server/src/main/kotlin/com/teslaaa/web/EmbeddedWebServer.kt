@@ -215,6 +215,7 @@ fun Application.configureBridgeModule(
                             when (val cmd = WsProtocol.parseControlJson(frame.readText())) {
                                 ClientControlCommand.RequestKeyframe -> onRequestKeyframe()
                                 is ClientControlCommand.KeyPress -> onKey(cmd.key)
+                                is ClientControlCommand.ClientLog -> onClientEvent("JS: ${cmd.message}")
                                 null -> Unit
                             }
                         }

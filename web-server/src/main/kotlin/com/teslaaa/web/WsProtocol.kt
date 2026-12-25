@@ -8,6 +8,7 @@ import com.teslaaa.media.StreamConfig
 sealed interface ClientControlCommand {
     data object RequestKeyframe : ClientControlCommand
     data class KeyPress(val key: VirtualKey) : ClientControlCommand
+    data class ClientLog(val message: String) : ClientControlCommand
 }
 
 /**
@@ -73,6 +74,10 @@ object WsProtocol {
                 val key = VirtualKey.fromName(keyMatch.groupValues[1]) ?: return null
                 ClientControlCommand.KeyPress(key)
             }
+            "client_log" -> {
+                val msgMatch = MSG_REGEX.find(text) ?: return null
+                ClientControlCommand.ClientLog(msgMatch.groupValues[1].take(160))
+            }
             else -> null
         }
     }
@@ -92,4 +97,5 @@ object WsProtocol {
 
     private val TYPE_REGEX = Regex(""""type"\s*:\s*"([^"]+)"""")
     private val KEYCODE_REGEX = Regex(""""keycode"\s*:\s*"([^"]+)"""")
+    private val MSG_REGEX = Regex(""""msg"\s*:\s*"([^"]+)"""")
 }
