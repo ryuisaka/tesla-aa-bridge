@@ -124,6 +124,10 @@ class AaBridgeService : Service() {
             onRequestKeyframe = { session.requestKeyframe(force = false) },
             defaultWidthProvider = { currentConfig.resolution.width },
             defaultHeightProvider = { currentConfig.resolution.height },
+            onClientEvent = { ev ->
+                Log.i(TAG, "[WEB] $ev")
+                BridgeRuntimeState.appendNetLog(ev)
+            },
         )
         webServer = server
 

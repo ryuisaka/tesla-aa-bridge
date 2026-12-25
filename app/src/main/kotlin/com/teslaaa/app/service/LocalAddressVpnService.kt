@@ -35,14 +35,20 @@ class LocalAddressVpnService : VpnService() {
                 .setSession("TeslaAABridge")
                 .setMtu(1500)
                 .setMetered(false)
+                .allowBypass()
                 .addAddress(LOCAL_ADDRESS, 32)
                 .addAddress(FALLBACK_ADDRESS, 32)
+            // Exclude our own app so Ktor's listening/reply sockets bypass VPN uidrange
+            // rules and reply directly over the hotspot interface (swlan0/wlan2).
+            runCatching { builder.addDisallowedApplication(packageName) }
             // IMPORTANT: Do NOT call addRoute("0.0.0.0", 0).
             val pfd = builder.establish()
             if (pfd != null) {
                 vpnInterface = pfd
                 BridgeRuntimeState.setVpnActive(true)
-                Log.i(TAG, "Established local VPN address $LOCAL_ADDRESS/32 (no default route)")
+                val ifaces = collectIpv4Interfaces()
+                BridgeRuntimeState.appendNetLog("VPN up: $ifaces")
+                Log.i(TAG, "Established local VPN address $LOCAL_ADDRESS/32; ifaces=$ifaces")
             } else {
                 Log.w(TAG, "VpnService.Builder.establish() returned null (consent missing?)")
                 BridgeRuntimeState.setVpnActive(false)
@@ -52,6 +58,21 @@ class LocalAddressVpnService : VpnService() {
             BridgeRuntimeState.setVpnActive(false)
         }
     }
+
+    private fun collectIpv4Interfaces(): String = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces()
+            ?.toList()
+            ?.filter { it.isUp && !it.isLoopback }
+            ?.mapNotNull { iface ->
+                val v4 = iface.inetAddresses.toList()
+                    .filterIsInstance<java.net.Inet4Address>()
+                    .map { it.hostAddress }
+                if (v4.isEmpty()) null else "${iface.name}=${v4.joinToString(",")}"
+            }
+            ?.joinToString(" ")
+            ?.ifBlank { "none" }
+            ?: "none"
+    }.getOrDefault("err")
 
     private fun tearDown() {
         runCatching { vpnInterface?.close() }

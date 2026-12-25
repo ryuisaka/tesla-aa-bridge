@@ -22,6 +22,7 @@ data class BridgeRuntimeSnapshot(
     val framesReceived: Long = 0L,
     val codec: String? = null,
     val eventLog: List<String> = emptyList(),
+    val netLog: List<String> = emptyList(),
 )
 
 object BridgeRuntimeState {
@@ -34,5 +35,12 @@ object BridgeRuntimeState {
 
     fun setVpnActive(active: Boolean) {
         _state.update { it.copy(vpnActive = active) }
+    }
+
+    fun appendNetLog(line: String) {
+        _state.update { snap ->
+            val updated = (snap.netLog + line).takeLast(12)
+            snap.copy(netLog = updated)
+        }
     }
 }

@@ -50,6 +50,7 @@ class EmbeddedWebServer(
     private val onRequestKeyframe: suspend () -> Unit,
     private val defaultWidthProvider: () -> Int = { 1280 },
     private val defaultHeightProvider: () -> Int = { 720 },
+    private val onClientEvent: (String) -> Unit = {},
 ) {
     private val logger = LoggerFactory.getLogger(EmbeddedWebServer::class.java)
     private var server: EmbeddedServer<*, *>? = null
@@ -70,6 +71,7 @@ class EmbeddedWebServer(
                 onRequestKeyframe = onRequestKeyframe,
                 defaultWidthProvider = defaultWidthProvider,
                 defaultHeightProvider = defaultHeightProvider,
+                onClientEvent = onClientEvent,
             )
         }
         engine.start(wait = false)
@@ -101,6 +103,7 @@ fun Application.configureBridgeModule(
     onRequestKeyframe: suspend () -> Unit,
     defaultWidthProvider: () -> Int = { 1280 },
     defaultHeightProvider: () -> Int = { 720 },
+    onClientEvent: (String) -> Unit = {},
 ) {
     val logger = LoggerFactory.getLogger("TeslaAaWebModule")
 
@@ -128,6 +131,7 @@ fun Application.configureBridgeModule(
 
     routing {
         get("/") {
+            onClientEvent("HTTP GET / from ${call.request.local.remoteAddress}")
             call.response.header(HttpHeaders.CacheControl, "no-cache, no-store, must-revalidate")
             call.respondText(indexHtml, ContentType.Text.Html)
         }
@@ -157,6 +161,7 @@ fun Application.configureBridgeModule(
         }
 
         webSocket("/ws") {
+            onClientEvent("WS /ws from ${call.request.local.remoteAddress}")
             val sub = broadcaster.subscribe()
             val wsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

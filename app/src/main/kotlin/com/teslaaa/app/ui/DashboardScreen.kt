@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -49,6 +51,8 @@ fun DashboardScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -185,6 +189,26 @@ fun DashboardScreen(
                 }
             }
 
+            if (snapshot.netLog.isNotEmpty()) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Network / Web Log",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = snapshot.netLog.joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+
             if (snapshot.eventLog.isNotEmpty()) {
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -203,10 +227,9 @@ fun DashboardScreen(
                             )
                             OutlinedButton(
                                 onClick = {
+                                    val combined = (snapshot.netLog + snapshot.eventLog).joinToString("\n")
                                     clipboard.setText(
-                                        androidx.compose.ui.text.AnnotatedString(
-                                            snapshot.eventLog.joinToString("\n"),
-                                        ),
+                                        androidx.compose.ui.text.AnnotatedString(combined),
                                     )
                                 },
                             ) {
